@@ -61,14 +61,14 @@
         .screen {
             position: absolute;
             inset: 0;
-            background: rgba(3, 3, 12, 0.9);
+            background: rgba(3, 3, 12, 0.92);
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
             text-align: center;
             padding: 20px;
-            z-index: 10;
+            z-index: 20;
         }
         h1 {
             font-size: 38px;
@@ -86,7 +86,7 @@
         .btn {
             background: linear-gradient(45deg, #ff007f, #7000ff);
             border: none;
-            padding: 14px 35px;
+            padding: 15px 35px;
             font-size: 20px;
             font-weight: bold;
             color: white;
@@ -95,7 +95,8 @@
             box-shadow: 0 0 20px rgba(255, 0, 127, 0.6);
             margin: 8px;
             width: 240px;
-            transition: transform 0.15s;
+            transition: transform 0.1s;
+            touch-action: manipulation;
         }
         .btn:active {
             transform: scale(0.95);
@@ -167,8 +168,8 @@
     <div id="startScreen" class="screen">
         <h1>NEON STRIKER</h1>
         <p class="subtitle">حرك صبعك فالشاشة باش تتحكم وتدمر الأعداء!</p>
-        <button class="btn" onclick="startGame()">بدا المعركة 🚀</button>
-        <button class="btn btn-secondary" onclick="openShop()">متجر التطوير ⚡</button>
+        <button id="startBtn" class="btn">بدا المعركة 🚀</button>
+        <button id="shopBtn" class="btn btn-secondary">متجر التطوير ⚡</button>
         <p style="margin-top: 15px; color: #ffaa00;">أحسن سكور: <span id="bestScoreText">0</span></p>
     </div>
 
@@ -182,32 +183,32 @@
                     <h3>قوة السلاح (Lv.<span id="dmgLvl">1</span>)</h3>
                     <p>كيقتل الأعداء بسرعة أكبر</p>
                 </div>
-                <button class="buy-btn" id="buyDmg" onclick="buyUpgrade('dmg')">100 💰</button>
+                <button class="buy-btn" id="buyDmg">100 💰</button>
             </div>
             <div class="shop-card">
                 <div class="shop-info">
                     <h3>سرعة الطلقات (Lv.<span id="rateLvl">1</span>)</h3>
                     <p>إطلاق نار أسرع بدون توقف</p>
                 </div>
-                <button class="buy-btn" id="buyRate" onclick="buyUpgrade('rate')">120 💰</button>
+                <button class="buy-btn" id="buyRate">120 💰</button>
             </div>
             <div class="shop-card">
                 <div class="shop-info">
                     <h3>الدرع والحياة (Lv.<span id="hpLvl">1</span>)</h3>
                     <p>كيزيد فـ طاقة المركبة ديالك</p>
                 </div>
-                <button class="buy-btn" id="buyHp" onclick="buyUpgrade('hp')">100 💰</button>
+                <button class="buy-btn" id="buyHp">100 💰</button>
             </div>
         </div>
-        <button class="btn" onclick="closeShop()">رجوع</button>
+        <button id="closeShopBtn" class="btn">رجوع</button>
     </div>
 
     <!-- شاشة الخسارة -->
     <div id="gameOverScreen" class="screen hidden">
         <h1>تحطمت المركبة!</h1>
         <p class="subtitle">السكور: <span id="finalScore">0</span> | جمعتي: <span id="earnedCoins" style="color:#ffaa00;">0</span> 💰</p>
-        <button class="btn" onclick="startGame()">لعب مرة أخرى 🔄</button>
-        <button class="btn btn-secondary" onclick="openShop()">طور مركبتك ⚡</button>
+        <button id="restartBtn" class="btn">لعب مرة أخرى 🔄</button>
+        <button id="overShopBtn" class="btn btn-secondary">طور مركبتك ⚡</button>
     </div>
 
     <canvas id="gameCanvas"></canvas>
@@ -215,11 +216,16 @@
     <script>
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
+        
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
 
-        // حفظ البيانات فالتليفون
-        let saveData = JSON.parse(localStorage.getItem('neonStrikerSave')) || {
+        // حفظ البيانات بأمان
+        let saveData = {
             coins: 0,
             bestScore: 0,
             dmgLvl: 1,
@@ -227,25 +233,40 @@
             hpLvl: 1
         };
 
+        try {
+            const saved = localStorage.getItem('neonStrikerSave');
+            if (saved) saveData = JSON.parse(saved);
+        } catch (e) {}
+
         function saveGame() {
-            localStorage.setItem('neonStrikerSave', JSON.stringify(saveData));
+            try {
+                localStorage.setItem('neonStrikerSave', JSON.stringify(saveData));
+            } catch (e) {}
             updateUI();
         }
 
-        // مؤثرات صوتية
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        // نظام الصوت الآمن (ما كيبلوكيش اللعب نهائياً)
+        let audioCtx = null;
         function playTone(freq, type, duration, vol = 0.08) {
-            if (audioCtx.state === 'suspended') audioCtx.resume();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start();
-            osc.stop(audioCtx.currentTime + duration);
+            try {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) audioCtx = new AudioContext();
+                }
+                if (!audioCtx) return;
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
         }
 
         let gameRunning = false;
@@ -260,7 +281,6 @@
         let drops = [];
         let stars = [];
 
-        // خلفية النجوم
         for (let i = 0; i < 60; i++) {
             stars.push({
                 x: Math.random() * canvas.width,
@@ -291,7 +311,6 @@
             const hpPercent = Math.max(0, (player.hp / player.maxHp) * 100);
             document.getElementById('hpBar').style.width = hpPercent + '%';
 
-            // تحديث المتجر
             document.getElementById('dmgLvl').innerText = saveData.dmgLvl;
             document.getElementById('rateLvl').innerText = saveData.rateLvl;
             document.getElementById('hpLvl').innerText = saveData.hpLvl;
@@ -351,21 +370,66 @@
             document.getElementById('startScreen').classList.remove('hidden');
         }
 
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            document.getElementById('shopScreen').classList.add('hidden');
+
+            score = 0;
+            sessionCoins = 0;
+            frame = 0;
+            bullets = [];
+            enemies = [];
+            particles = [];
+            drops = [];
+
+            player.maxHp = 100 + (saveData.hpLvl - 1) * 30;
+            player.hp = player.maxHp;
+            player.x = canvas.width / 2;
+            player.y = canvas.height - 120;
+            player.targetX = player.x;
+            player.targetY = player.y;
+            player.tripleShotTimer = 0;
+            player.shieldTimer = 0;
+
+            gameRunning = true;
+            updateUI();
+            playTone(520, 'sine', 0.15, 0.1);
+            requestAnimationFrame(loop);
+        }
+
+        // ربط الأزرار باللمس والنقر المباشر
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', startGame);
+        document.getElementById('shopBtn').addEventListener('click', openShop);
+        document.getElementById('overShopBtn').addEventListener('click', openShop);
+        document.getElementById('closeShopBtn').addEventListener('click', closeShop);
+
+        document.getElementById('buyDmg').addEventListener('click', () => buyUpgrade('dmg'));
+        document.getElementById('buyRate').addEventListener('click', () => buyUpgrade('rate'));
+        document.getElementById('buyHp').addEventListener('click', () => buyUpgrade('hp'));
+
         // التحكم باللمس والماوس
         function movePlayer(x, y) {
             player.targetX = x;
-            player.targetY = y - 40; // باش صبعك ما يغطيش المركبة
+            player.targetY = y - 45;
         }
 
-        window.addEventListener('touchmove', (e) => {
-            if (gameRunning) movePlayer(e.touches[0].clientX, e.touches[0].clientY);
-        });
-        window.addEventListener('touchstart', (e) => {
-            if (gameRunning && e.target.tagName !== 'BUTTON') {
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (gameRunning && e.touches.length > 0) {
                 movePlayer(e.touches[0].clientX, e.touches[0].clientY);
             }
-        });
-        window.addEventListener('mousemove', (e) => {
+        }, { passive: false });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (gameRunning && e.touches.length > 0) {
+                movePlayer(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('mousemove', (e) => {
             if (gameRunning && e.buttons === 1) movePlayer(e.clientX, e.clientY);
         });
 
@@ -416,33 +480,6 @@
             });
         }
 
-        function startGame() {
-            document.getElementById('startScreen').classList.add('hidden');
-            document.getElementById('gameOverScreen').classList.add('hidden');
-            document.getElementById('shopScreen').classList.add('hidden');
-
-            score = 0;
-            sessionCoins = 0;
-            frame = 0;
-            bullets = [];
-            enemies = [];
-            particles = [];
-            drops = [];
-
-            player.maxHp = 100 + (saveData.hpLvl - 1) * 30;
-            player.hp = player.maxHp;
-            player.x = canvas.width / 2;
-            player.y = canvas.height - 120;
-            player.targetX = player.x;
-            player.targetY = player.y;
-            player.tripleShotTimer = 0;
-            player.shieldTimer = 0;
-
-            gameRunning = true;
-            updateUI();
-            requestAnimationFrame(loop);
-        }
-
         function endGame() {
             gameRunning = false;
             playTone(120, 'sawtooth', 0.5, 0.2);
@@ -465,7 +502,7 @@
                 ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
             }
 
-            ctx.fillStyle = 'rgba(3, 3, 10, 0.4)';
+            ctx.fillStyle = 'rgba(3, 3, 10, 0.45)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             // رسم النجوم
@@ -482,10 +519,9 @@
             ctx.globalAlpha = 1;
 
             // حركة سلسة للاعب
-            player.x += (player.targetX - player.x) * 0.22;
-            player.y += (player.targetY - player.y) * 0.22;
+            player.x += (player.targetX - player.x) * 0.25;
+            player.y += (player.targetY - player.y) * 0.25;
 
-            // حدود الشاشة
             player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
             player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
 
@@ -504,7 +540,7 @@
                 playTone(500, 'triangle', 0.06, 0.04);
             }
 
-            // رسم مركبة اللاعب (مثلث نيون مستقبلي)
+            // رسم مركبة اللاعب
             ctx.shadowBlur = 15;
             ctx.shadowColor = '#00f3ff';
             ctx.fillStyle = '#00f3ff';
@@ -516,7 +552,6 @@
             ctx.closePath();
             ctx.fill();
 
-            // رسم الدرع إلا كان مفعل
             if (player.shieldTimer > 0) {
                 ctx.strokeStyle = '#00ff88';
                 ctx.lineWidth = 3;
@@ -539,35 +574,4 @@
             }
 
             // توليد الأعداء
-            const spawnRate = Math.max(18, 50 - Math.floor(score / 40));
-            if (frame % spawnRate === 0) spawnEnemy();
-
-            // تحديث الأعداء
-            for (let i = enemies.length - 1; i >= 0; i--) {
-                let e = enemies[i];
-                e.y += e.speed;
-
-                ctx.shadowBlur = 12;
-                ctx.shadowColor = e.color;
-                ctx.fillStyle = e.color;
-                ctx.beginPath();
-                if (e.type === 'tank') {
-                    ctx.fillRect(e.x - e.radius, e.y - e.radius, e.radius * 2, e.radius * 2);
-                } else {
-                    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-                ctx.shadowBlur = 0;
-
-                // اصطدام الطلقات بالعدو
-                for (let j = bullets.length - 1; j >= 0; j--) {
-                    let b = bullets[j];
-                    let dist = Math.hypot(b.x - e.x, b.y - e.y);
-                    if (dist < e.radius + 5) {
-                        e.hp -= b.dmg;
-                        bullets.splice(j, 1);
-                        createExplosion(b.x, b.y, '#00f3ff', 4);
-
-                        if (e.hp <= 0) {
-                            createExplosion(e.x, e.y, e.color, 18);
-                            playTone(200, 'square', 0.15, 0.08);
+     
